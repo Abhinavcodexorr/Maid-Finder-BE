@@ -8,6 +8,8 @@ const subscriptionSchema = new mongoose.Schema(
     plan: { type: mongoose.Schema.Types.ObjectId, ref: 'Plan' },
     country: { type: String, uppercase: true, trim: true, default: 'IN', index: true },
     planName: { type: String, required: true, trim: true },
+    planDescription: { type: String, trim: true },
+    planFeatures: { type: [String], default: undefined },
     price: { type: Number, required: true, min: 0 },
     originalPrice: { type: Number, min: 0 },
     durationDays: { type: Number, required: true, min: 1 },

@@ -16,7 +16,13 @@ const statusOf = (sub, now = new Date()) => {
 const serializeSubscription = (sub, now = new Date()) => {
   const planDoc = sub.plan && typeof sub.plan === 'object' && sub.plan._id ? sub.plan : null;
   const planId = planDoc?._id || sub.plan || null;
+  // Purchased plan attributes come strictly from the subscription snapshot so later
+  // admin edits to or deactivation/deletion of a Plan never alter past purchases.
   const name = sub.planName || planDoc?.name || 'Subscription Plan';
+  const description = sub.planDescription !== undefined ? sub.planDescription : planDoc?.description || '';
+  const features =
+    Array.isArray(sub.planFeatures) && sub.planFeatures.length > 0 ? sub.planFeatures : planDoc?.features || [];
+  const originalPrice = sub.originalPrice ?? null;
   const status = statusOf(sub, now);
   const daysLeft = Math.max(0, Math.ceil((new Date(sub.expiresAt) - now) / DAY_MS));
 
@@ -25,31 +31,25 @@ const serializeSubscription = (sub, now = new Date()) => {
     _id: sub._id,
     country: sub.country || planDoc?.country || 'IN',
     planId,
-    plan: planDoc
-      ? {
-          id: planDoc._id,
-          _id: planDoc._id,
-          name: planDoc.name,
-          planName: planDoc.name,
-          description: planDoc.description,
-          price: planDoc.price,
-          durationDays: planDoc.durationDays,
-          features: planDoc.features || [],
-          isPopular: planDoc.isPopular,
-          isActive: planDoc.isActive,
-        }
-      : {
-          id: planId,
-          _id: planId,
-          name,
-          planName: name,
-          price: sub.price,
-          durationDays: sub.durationDays,
-        },
+    plan: {
+      id: planId,
+      _id: planId,
+      name,
+      planName: name,
+      description,
+      price: sub.price,
+      originalPrice,
+      durationDays: sub.durationDays,
+      features,
+      isPopular: planDoc?.isPopular ?? false,
+      isActive: planDoc?.isActive ?? false,
+    },
     name,
     planName: name,
+    description,
+    features,
     price: sub.price,
-    originalPrice: sub.originalPrice ?? planDoc?.originalPrice ?? null,
+    originalPrice,
     durationDays: sub.durationDays,
     startsAt: sub.startsAt,
     expiresAt: sub.expiresAt,
@@ -117,6 +117,8 @@ const createSubscription = async (userId, plan, { paymentRef, source }) => {
     plan: plan._id,
     country: plan.country || 'IN',
     planName: plan.name,
+    planDescription: plan.description || '',
+    planFeatures: Array.isArray(plan.features) ? [...plan.features] : [],
     price: plan.price,
     originalPrice: plan.originalPrice,
     durationDays: plan.durationDays,
@@ -162,6 +164,14 @@ exports.subscribe = async (req, res, next) => {
 
     const plan = await findActivePlan(planIdentifier, req.user?.country, { activeOnly: true });
     if (!plan) return res.status(404).json({ success: false, message: MESSAGES.subscription.planUnavailable });
+
+    if (req.body.expectedPrice !== undefined && req.body.expectedPrice !== null && Number(req.body.expectedPrice) !== Number(plan.price)) {
+      return res.status(409).json({
+        success: false,
+        code: 'PLAN_PRICE_CHANGED',
+        message: 'This plan price was updated recently. Please refresh and review the current price before subscribing.',
+      });
+    }
 
     const userId = req.user?._id || req.user?.id;
     if (!userId) return res.status(401).json({ success: false, message: MESSAGES.auth.notAuthorized });

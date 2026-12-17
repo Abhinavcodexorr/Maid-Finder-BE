@@ -11,10 +11,11 @@ const notFound = (res) => res.status(404).json({ success: false, message: MESSAG
 
 const WRITABLE_FIELDS = ['name', 'description', 'price', 'originalPrice', 'durationDays', 'features', 'isPopular', 'sortOrder'];
 
-// Public: what the pricing page should offer. Inactive plans are hidden.
+// Public: what the pricing page should offer. Inactive plans are hidden and uncached.
 exports.listPublicPlans = async (req, res, next) => {
   try {
     const plans = await Plan.find({ country: publicCountry(req), isActive: true }).sort({ sortOrder: 1, price: 1 });
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json({ success: true, count: plans.length, data: plans.map(serialize) });
   } catch (error) {
     next(error);
