@@ -79,22 +79,42 @@ const serialize = (service, counts, subCounts) => {
 
 const notFound = (res) => res.status(404).json({ success: false, message: MESSAGES.service.notFound });
 
-// Public: what the apps should offer. Inactive services are hidden.
+// How many publicly visible (approved, profile-complete, active) providers offer each category key.
+const publicProviderCountsByKey = async (country) => {
+  const rows = await Provider.aggregate([
+    { $match: { country, profileComplete: true, applicationStatus: 'approved', isActive: { $ne: false } } },
+    { $unwind: '$categoryIds' },
+    { $group: { _id: '$categoryIds', count: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((row) => [row._id, row.count]));
+};
+
+// Public: what the apps should offer. Inactive services are hidden; when `onlyWithProviders=1` is
+// passed, only services that have at least one approved, active provider in that country are returned.
 exports.listPublicServices = async (req, res, next) => {
   try {
-    const services = await Service.find({ country: publicCountry(req), isActive: true }).sort({ name: 1 }).collation({ locale: 'en' });
-    res.json({
-      success: true,
-      count: services.length,
-      data: services.map(({ _id, key, name, description, icon, imageUrl, subCategories }) => ({
+    const country = publicCountry(req);
+    const onlyWithProviders = req.query.onlyWithProviders === '1' || req.query.onlyWithProviders === 'true';
+    const [services, counts] = await Promise.all([
+      Service.find({ country, isActive: true }).sort({ name: 1 }).collation({ locale: 'en' }),
+      publicProviderCountsByKey(country),
+    ]);
+    const mapped = services
+      .map(({ _id, key, name, description, icon, imageUrl, subCategories }) => ({
         id: _id,
         key,
         name,
         description,
         icon,
         imageUrl,
+        providerCount: counts.get(key) ?? 0,
         subCategories: (subCategories || []).filter((s) => s.isActive).map(({ key: subKey, name: subName }) => ({ key: subKey, name: subName })),
-      })),
+      }))
+      .filter((svc) => !onlyWithProviders || svc.providerCount > 0);
+    res.json({
+      success: true,
+      count: mapped.length,
+      data: mapped,
     });
   } catch (error) {
     next(error);

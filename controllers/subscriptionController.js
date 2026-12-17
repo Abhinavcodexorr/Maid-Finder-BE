@@ -241,11 +241,12 @@ exports.listAllSubscriptionsAdmin = async (req, res, next) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const query = {};
+    const baseQuery = {};
     if (req.country) {
       const countryUsers = await User.find({ country: req.country }).distinct('_id');
-      query.$or = [{ country: req.country }, { user: { $in: countryUsers } }];
+      baseQuery.$or = [{ country: req.country }, { user: { $in: countryUsers } }];
     }
+    const query = { ...baseQuery };
     if (req.query.status === 'active') {
       const now = new Date();
       query.startsAt = { $lte: now };
@@ -261,21 +262,28 @@ exports.listAllSubscriptionsAdmin = async (req, res, next) => {
       query.user = req.query.userId || req.query.customerId;
     }
 
-    const [subs, total] = await Promise.all([
+    const [subs, total, allInCountry] = await Promise.all([
       Subscription.find(query)
-        .populate('user', 'name email phone emirate')
+        .populate('user', 'name email phone emirate country')
         .populate('plan')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
       Subscription.countDocuments(query),
+      Subscription.find(baseQuery).select('startsAt expiresAt cancelledAt').lean(),
     ]);
 
     const now = new Date();
+    const counts = { total: allInCountry.length, active: 0, upcoming: 0, expired: 0, cancelled: 0 };
+    allInCountry.forEach((s) => {
+      counts[statusOf(s, now)] += 1;
+    });
+
     res.json({
       success: true,
       count: subs.length,
       total,
+      counts,
       page,
       pages: Math.ceil(total / limit),
       data: subs.map((s) => ({
@@ -288,6 +296,7 @@ exports.listAllSubscriptionsAdmin = async (req, res, next) => {
               email: s.user.email,
               phone: s.user.phone,
               emirate: s.user.emirate,
+              country: s.user.country,
             }
           : null,
       })),
