@@ -5,6 +5,15 @@ const { releaseExpiredBlock } = require('../utils/customerBlock');
 const normalizeCategoryIds = require('../utils/normalizeCategoryIds');
 const publicCountry = require('../utils/publicCountry');
 
+const countryFromPhone = (phone) => {
+  if (typeof phone !== 'string') return null;
+  const trimmed = phone.trim();
+  if (trimmed.startsWith('+971') || trimmed.startsWith('971')) return 'AE';
+  if (trimmed.startsWith('+61') || trimmed.startsWith('61')) return 'AU';
+  if (trimmed.startsWith('+91')) return 'IN';
+  return null;
+};
+
 exports.register = async (req, res, next) => {
   try {
     const { email, password, name, phone, emirate, address } = req.body;
@@ -14,8 +23,11 @@ exports.register = async (req, res, next) => {
       return res.status(400).json({ success: false, message: MESSAGES.customer.emailAlreadyRegistered });
     }
 
+    const explicitCountry = (req.query && req.query.country) || (req.body && req.body.country) || req.headers['x-country'];
+    const resolvedCountry = explicitCountry ? publicCountry(req) : countryFromPhone(phone) || publicCountry(req);
+
     const user = await User.create({
-      country: publicCountry(req),
+      country: resolvedCountry,
       email,
       password,
       name,

@@ -23,6 +23,7 @@ const serializeSubscription = (sub, now = new Date()) => {
   return {
     id: sub._id,
     _id: sub._id,
+    country: sub.country || planDoc?.country || 'IN',
     planId,
     plan: planDoc
       ? {
@@ -114,6 +115,7 @@ const createSubscription = async (userId, plan, { paymentRef, source }) => {
   const sub = await Subscription.create({
     user: userId,
     plan: plan._id,
+    country: plan.country || 'IN',
     planName: plan.name,
     price: plan.price,
     originalPrice: plan.originalPrice,
@@ -132,14 +134,15 @@ const createSubscription = async (userId, plan, { paymentRef, source }) => {
 };
 
 // A plan can only be bought/granted by a customer in the same country as the plan.
-const findActivePlan = async (planIdentifier, country) => {
+const findActivePlan = async (planIdentifier, country, { activeOnly = false } = {}) => {
   if (!planIdentifier) return null;
   const raw = String(planIdentifier).trim();
+  const activeFilter = activeOnly ? { isActive: true } : {};
   if (/^[0-9a-fA-F]{24}$/.test(raw)) {
-    const plan = await Plan.findOne({ _id: raw, country });
+    const plan = await Plan.findOne({ _id: raw, country, ...activeFilter });
     if (plan) return plan;
   }
-  const planByName = await Plan.findOne({ country, name: new RegExp(`^${raw}$`, 'i') });
+  const planByName = await Plan.findOne({ country, name: new RegExp(`^${raw}$`, 'i'), ...activeFilter });
   if (planByName) return planByName;
   return null;
 };
@@ -157,7 +160,7 @@ exports.subscribe = async (req, res, next) => {
       req.body.planName ||
       req.body.name;
 
-    const plan = await findActivePlan(planIdentifier, req.user?.country);
+    const plan = await findActivePlan(planIdentifier, req.user?.country, { activeOnly: true });
     if (!plan) return res.status(404).json({ success: false, message: MESSAGES.subscription.planUnavailable });
 
     const userId = req.user?._id || req.user?.id;
@@ -239,11 +242,15 @@ exports.listAllSubscriptionsAdmin = async (req, res, next) => {
     const skip = (page - 1) * limit;
 
     const query = {};
+    if (req.country) {
+      const countryUsers = await User.find({ country: req.country }).distinct('_id');
+      query.$or = [{ country: req.country }, { user: { $in: countryUsers } }];
+    }
     if (req.query.status === 'active') {
       const now = new Date();
       query.startsAt = { $lte: now };
       query.expiresAt = { $gt: now };
-      query.$or = [{ cancelledAt: { $exists: false } }, { cancelledAt: null }];
+      query.$and = [...(query.$and || []), { $or: [{ cancelledAt: { $exists: false } }, { cancelledAt: null }] }];
     } else if (req.query.status === 'expired') {
       query.expiresAt = { $lte: new Date() };
     } else if (req.query.status === 'cancelled') {

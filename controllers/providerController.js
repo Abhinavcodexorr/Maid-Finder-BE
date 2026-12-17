@@ -430,8 +430,8 @@ exports.getProviderById = async (req, res, next) => {
       return res.status(404).json({ success: false, message: MESSAGES.provider.notFound });
     }
     // Public endpoint: identity documents never leave the server, and contact numbers only go to
-    // a logged-in customer with an active subscription.
-    const isMember = await viewerHasActivePlan(req);
+    // a logged-in customer with an active subscription in the provider's country.
+    const isMember = await viewerHasActivePlan(req, provider.country);
     res.json({ success: true, data: sanitizeProvider(provider, isMember) });
   } catch (error) {
     next(error);
@@ -874,7 +874,8 @@ exports.updateProvider = async (req, res, next) => {
 exports.listProviders = async (req, res, next) => {
   try {
     const { emirate, categoryId, minSalary, maxSalary, skills, page = 1, limit = 10 } = req.query;
-    const query = { isActive: { $ne: false }, country: publicCountry(req) };
+    const country = publicCountry(req);
+    const query = { isActive: { $ne: false }, country };
 
     if (emirate) query.emirate = new RegExp(emirate, 'i');
     if (categoryId) {
@@ -899,7 +900,7 @@ exports.listProviders = async (req, res, next) => {
       .sort({ createdAt: -1 });
 
     const total = await Provider.countDocuments(query);
-    const isMember = await viewerHasActivePlan(req);
+    const isMember = await viewerHasActivePlan(req, country);
     res.json({
       success: true,
       count: providers.length,

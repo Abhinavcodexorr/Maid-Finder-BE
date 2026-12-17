@@ -17,16 +17,22 @@ const NEVER_PUBLIC = [
 // cancelled, not expired) subscription.
 const MEMBERS_ONLY = ['mobileNumber', 'countryCode', 'phone', 'whatsappNumber', 'whatsapp', 'email'];
 
-// True when `req.user` (set by optionalProtect) is a customer with a running subscription.
-const viewerHasActivePlan = async (req) => {
+// True when `req.user` (set by optionalProtect) is a customer with a running subscription
+// for the target country (matching the customer's country and the subscription's country).
+const viewerHasActivePlan = async (req, targetCountry) => {
   if (!req.user) return false;
+  if (targetCountry && req.user.country && req.user.country !== targetCountry) return false;
   const now = new Date();
-  const sub = await Subscription.findOne({
+  const query = {
     user: req.user._id,
     startsAt: { $lte: now },
     expiresAt: { $gt: now },
     $or: [{ cancelledAt: { $exists: false } }, { cancelledAt: null }],
-  })
+  };
+  if (targetCountry) {
+    query.$and = [{ $or: [{ country: targetCountry }, { country: { $exists: false } }, { country: null }] }];
+  }
+  const sub = await Subscription.findOne(query)
     .select('_id')
     .lean();
   return Boolean(sub);
