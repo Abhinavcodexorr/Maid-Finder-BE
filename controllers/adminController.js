@@ -91,6 +91,20 @@ exports.listProviders = async (req, res, next) => {
     if (city && city.trim()) query.city = city.trim();
     const stay = normalizeStay(req.query.stay);
     if (stay.length) query.stayPreference = { $in: stay };
+    if (req.query.duration) {
+      const schedules = String(req.query.duration)
+        .split(',')
+        .map((v) => v.trim())
+        .filter(Boolean);
+      if (schedules.length) {
+        const patterns = schedules.map((s) => {
+          const escaped = s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (/^full[- ]?(day|time)$/i.test(s)) return /^full[- ]?(day|time)$/i;
+          return new RegExp(`^${escaped}$`, 'i');
+        });
+        query.duration = { $in: patterns };
+      }
+    }
     if (gender === 'Male' || gender === 'Female') query.gender = gender;
     if (experience) {
       const ranges = experience.split(',').map((key) => EXPERIENCE_BUCKETS[key.trim()]).filter(Boolean);
@@ -298,7 +312,9 @@ const EDITABLE_FIELDS = [
   'experienceYears',
   'serviceRadiusKm',
   'monthlySalary',
+  'hourlyRate',
   'duration',
+  'workingHours',
   'jobDescription',
   'education',
 ];
@@ -324,7 +340,12 @@ exports.updateProvider = async (req, res, next) => {
       provider.subCategoryIds = normalizeCategoryIds(req.body.subCategoryIds) ?? [];
     }
     for (const field of EDITABLE_FIELDS) {
-      if (req.body[field] !== undefined) provider[field] = req.body[field];
+      if (req.body[field] === undefined) continue;
+      if (field === 'hourlyRate' || field === 'monthlySalary' || field === 'experienceYears' || field === 'serviceRadiusKm') {
+        provider[field] = req.body[field] === null || req.body[field] === '' ? undefined : Number(req.body[field]);
+      } else {
+        provider[field] = req.body[field];
+      }
     }
     // Date of birth drives age (the model recomputes it); a bare age is accepted when no date is given.
     if (req.body.dateOfBirth !== undefined) {

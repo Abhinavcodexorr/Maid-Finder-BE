@@ -35,6 +35,9 @@ const serializeProvider = (provider) => ({
   emirate: provider.emirate,
   experienceYears: provider.experienceYears,
   monthlySalary: provider.monthlySalary,
+  hourlyRate: provider.hourlyRate,
+  duration: provider.duration,
+  workingHours: provider.workingHours,
   skills: provider.skills,
   imageUrl: provider.imageUrl,
   phone: provider.phone,
@@ -445,7 +448,7 @@ const ALLOWED_PROFILE_FIELDS = [
   'age', 'dateOfBirth', 'panNumber', 'panCardUrl', 'aadhaarNumber', 'aadhaarFrontUrl', 'aadhaarBackUrl',
   'introVideoUrl', 'introVideoThumbnailUrl', 'introVideoOriginalUrl', 'kycDocuments',
   'maritalStatus', 'religion', 'availability',
-  'preferredJob', 'duration', 'languages', 'education', 'certificate',
+  'preferredJob', 'duration', 'workingHours', 'hourlyRate', 'languages', 'education', 'certificate',
   'lastWorkingExperience', 'jobDescription',
   'profileComplete',
 ];
@@ -501,7 +504,7 @@ exports.updateMyProfile = async (req, res, next) => {
 // ---------------------------------------------------------------------
 
 const WORK_PREFERENCES_FIELDS = [
-  'experienceYears', 'monthlySalary', 'duration', 'languages', 'skills', 'education',
+  'experienceYears', 'monthlySalary', 'hourlyRate', 'duration', 'workingHours', 'languages', 'skills', 'education',
 ];
 
 const LAST_JOB_FIELDS = [
@@ -652,9 +655,21 @@ exports.completeProfile = async (req, res, next) => {
     if (resolvedMonthlySalary !== undefined) {
       provider.monthlySalary = resolvedMonthlySalary;
     }
+    const resolvedWorkingHours =
+      workPreferences.workingHours ??
+      workPreferences.hoursPerDay ??
+      req.body.workingHours ??
+      req.body.hoursPerDay;
+    if (resolvedWorkingHours !== undefined) {
+      provider.workingHours = String(resolvedWorkingHours).trim();
+    }
+    const resolvedHourlyRate = workPreferences.hourlyRate ?? req.body.hourlyRate;
+    if (resolvedHourlyRate !== undefined) {
+      provider.hourlyRate = resolvedHourlyRate === null || resolvedHourlyRate === '' ? undefined : Number(resolvedHourlyRate);
+    }
 
     WORK_PREFERENCES_FIELDS.forEach((key) => {
-      if (key === 'monthlySalary') return;
+      if (key === 'monthlySalary' || key === 'workingHours' || key === 'hourlyRate') return;
       const val = getVal(workPreferences, key);
       if (val !== undefined) provider[key] = val;
     });
@@ -873,7 +888,7 @@ exports.updateProvider = async (req, res, next) => {
 
 exports.listProviders = async (req, res, next) => {
   try {
-    const { emirate, categoryId, minSalary, maxSalary, skills, page = 1, limit = 10 } = req.query;
+    const { emirate, categoryId, minSalary, maxSalary, skills, duration, workingHours, page = 1, limit = 10 } = req.query;
     const country = publicCountry(req);
     const query = { isActive: { $ne: false }, country };
 
@@ -885,6 +900,23 @@ exports.listProviders = async (req, res, next) => {
     if (skills) {
       const skillArr = skills.split(',').map((s) => s.trim()).filter(Boolean);
       if (skillArr.length) query.skills = { $in: skillArr };
+    }
+    if (duration) {
+      const values = duration.split(',').map((v) => v.trim()).filter(Boolean);
+      if (values.length) {
+        const patterns = values.map((v) => {
+          const escaped = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (v.toLowerCase() === 'full-day' || v.toLowerCase() === 'full-time') {
+            return /^(full-day|full-time)$/i;
+          }
+          return new RegExp(`^${escaped}$`, 'i');
+        });
+        query.duration = { $in: patterns };
+      }
+    }
+    if (workingHours && workingHours.trim()) {
+      const escaped = workingHours.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.workingHours = new RegExp(escaped, 'i');
     }
     if (minSalary || maxSalary) {
       query.monthlySalary = {};

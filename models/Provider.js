@@ -229,6 +229,16 @@ const providerSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    // Specific hours per day or shift range (e.g. "2-4 hours", "4-6 hours", "Full day").
+    workingHours: {
+      type: String,
+      trim: true,
+      maxlength: [100, 'Working hours cannot exceed 100 characters'],
+    },
+    hourlyRate: {
+      type: Number,
+      min: [0, 'Hourly rate cannot be negative'],
+    },
     languages: [
       {
         type: String,
