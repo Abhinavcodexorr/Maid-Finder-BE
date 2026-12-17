@@ -52,6 +52,7 @@ const serializeProvider = (provider) => ({
   })),
   introVideoUrl: provider.introVideoUrl,
   introVideoThumbnailUrl: provider.introVideoThumbnailUrl,
+  country: provider.country,
   applicationStatus: provider.applicationStatus,
 });
 
@@ -88,7 +89,9 @@ exports.sendOtp = async (req, res, next) => {
     const mobileNumberDigits = mobileNumber.replace(/\D/g, '');
     // Display/delivery only — NOT part of the matching key (see
     // mobileNumberDigits' comment on the Provider model for why).
-    const countryCode = (req.body.countryCode || '+91').toString().trim();
+    const requestedCountry = publicCountry(req);
+    const defaultDialCode = COUNTRIES.find((c) => c.code === requestedCountry)?.dialCode || '+91';
+    const countryCode = (req.body.countryCode || defaultDialCode).toString().trim();
     if (!mobileNumberDigits) {
       return res.status(400).json({ success: false, message: MESSAGES.provider.mobileNumberRequired });
     }
@@ -132,7 +135,9 @@ exports.verifyOtp = async (req, res, next) => {
   try {
     const mobileNumber = (req.body.mobileNumber || '').toString().trim();
     const mobileNumberDigits = mobileNumber.replace(/\D/g, '');
-    const countryCode = (req.body.countryCode || '+91').toString().trim();
+    const requestedCountry = publicCountry(req);
+    const defaultDialCode = COUNTRIES.find((c) => c.code === requestedCountry)?.dialCode || '+91';
+    const countryCode = (req.body.countryCode || defaultDialCode).toString().trim();
     const otp = (req.body.otp || '').toString().trim();
     if (!mobileNumberDigits) {
       return res.status(400).json({ success: false, message: MESSAGES.provider.mobileNumberRequired });
@@ -610,6 +615,7 @@ exports.completeProfile = async (req, res, next) => {
     if (area !== undefined) provider.area = area;
     const emirate = getVal(generalInfo, 'emirate');
     if (emirate !== undefined) provider.emirate = emirate;
+    else if (provider.country === 'AE' && state !== undefined) provider.emirate = state;
     const bio = getVal(generalInfo, 'bio');
     if (bio !== undefined) provider.bio = bio;
     const phone = getVal(generalInfo, 'phone');

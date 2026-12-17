@@ -35,6 +35,7 @@ exports.register = async (req, res, next) => {
         phone: user.phone,
         emirate: user.emirate,
         address: user.address,
+        country: user.country,
       },
     });
   } catch (error) {
@@ -67,6 +68,7 @@ exports.login = async (req, res, next) => {
         phone: user.phone,
         emirate: user.emirate,
         address: user.address,
+        country: user.country,
       },
     });
   } catch (error) {
